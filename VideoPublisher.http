@@ -1,0 +1,103 @@
+@baseUrl = http://127.0.0.1:8080
+@serviceKey = {{$processEnv VIDEO_PUBLISHER_API_KEY}}
+@clientKey = {{$processEnv TIKTOK_CLIENT_KEY}}
+@clientSecret = {{$processEnv TIKTOK_CLIENT_SECRET}}
+@accessToken = {{$processEnv TIKTOK_ACCESS_TOKEN}}
+@refreshToken = {{$processEnv TIKTOK_REFRESH_TOKEN}}
+
+### Public liveness (no TikTok call)
+GET {{baseUrl}}/health
+
+### Protected OpenAPI
+GET {{baseUrl}}/openapi/v1.json
+Authorization: Bearer {{serviceKey}}
+
+### Create authorization; save authorization_id and receipt_token privately
+POST {{baseUrl}}/api/tiktok/authorizations
+Authorization: Bearer {{serviceKey}}
+Content-Type: application/json
+
+{
+  "client_key": "{{clientKey}}",
+  "client_secret": "{{clientSecret}}",
+  "redirect_uri": "https://publisher.example.com/oauth/tiktok/callback"
+}
+
+### TikTok opens this in the browser; invalid sample must return 400
+GET {{baseUrl}}/oauth/tiktok/callback?state=invalid&code=invalid
+
+### Poll every 3+ seconds while pending; successful receipt is consumed once
+POST {{baseUrl}}/api/tiktok/authorizations/result
+Authorization: Bearer {{serviceKey}}
+Content-Type: application/json
+
+{
+  "authorization_id": "FROM_AUTHORIZATION_RESPONSE",
+  "receipt_token": "FROM_AUTHORIZATION_RESPONSE"
+}
+
+### Refresh; store any rotated refresh token
+POST {{baseUrl}}/api/tiktok/tokens/refresh
+Authorization: Bearer {{serviceKey}}
+Content-Type: application/json
+
+{
+  "client_key": "{{clientKey}}",
+  "client_secret": "{{clientSecret}}",
+  "refresh_token": "{{refreshToken}}"
+}
+
+### Account display information
+POST {{baseUrl}}/api/tiktok/account
+Authorization: Bearer {{serviceKey}}
+Content-Type: application/json
+
+{ "access_token": "{{accessToken}}" }
+
+### Load before presenting publishing choices
+POST {{baseUrl}}/api/tiktok/creator-info
+Authorization: Bearer {{serviceKey}}
+Content-Type: application/json
+
+{ "access_token": "{{accessToken}}" }
+
+### After the user previews and confirms this exact video and settings
+### Persist one request_id for this operation. This sample is NOT confirmed.
+POST {{baseUrl}}/api/tiktok/videos/init
+Authorization: Bearer {{serviceKey}}
+Content-Type: application/json
+
+{
+  "request_id": "413b871c-05a6-44da-b7ee-3bb28cfe4c8f",
+  "access_token": "{{accessToken}}",
+  "video_size": 4194304,
+  "video_duration_seconds": 15,
+  "user_confirmed": false,
+  "post_info": {
+    "title": "A product demonstration",
+    "privacy_level": "SELF_ONLY",
+    "disable_comment": true,
+    "disable_duet": true,
+    "disable_stitch": true,
+    "brand_content_toggle": false,
+    "brand_organic_toggle": true,
+    "is_aigc": false
+  }
+}
+
+### Direct upload for the single-chunk 4 MiB example above only
+### Use the complete URL from init; NEVER add either bearer credential here.
+@uploadUrl = https://open-upload.tiktokapis.com/video/?upload_id=REPLACE&upload_token=REPLACE
+PUT {{uploadUrl}}
+Content-Type: video/mp4
+Content-Length: 4194304
+Content-Range: bytes 0-4194303/4194304
+
+< ./video.mp4
+
+### Query final status; an upload 201 or an init 200 is NOT publication success
+POST {{baseUrl}}/api/tiktok/videos/status
+Authorization: Bearer {{serviceKey}}
+Content-Type: application/json
+
+{ "access_token": "{{accessToken}}", "publish_id": "FROM_INIT_RESPONSE" }

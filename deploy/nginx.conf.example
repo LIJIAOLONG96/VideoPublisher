@@ -1,0 +1,25 @@
+server {
+    listen 80;
+    server_name publisher.example.com;
+    access_log off;
+    return 308 https://publisher.example.com$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name publisher.example.com;
+    ssl_certificate /etc/letsencrypt/live/publisher.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/publisher.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    error_log /dev/null;
+    client_max_body_size 64k;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+        proxy_http_version 1.1;
+        proxy_read_timeout 75s;
+    }
+}

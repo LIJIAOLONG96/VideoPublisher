@@ -1,0 +1,205 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "VideoPublisher",
+    "version": "1.0.0",
+    "description": "Self-hosted TikTok video.publish bridge. App credentials and TikTok tokens belong to the caller. API responses use snake_case. This is not a draft inbox API. See README for required user consent, direct binary upload, deployment and TikTok audit restrictions."
+  },
+  "security": [{ "serviceKey": [] }],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health", "summary": "Local liveness; does not contact TikTok", "security": [],
+        "responses": { "200": { "description": "Healthy", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string", "example": "ok" } } } } } } }
+      }
+    },
+    "/openapi/v1.json": {
+      "get": { "operationId": "openapi", "summary": "This static, AOT-safe OpenAPI document", "responses": { "200": { "description": "OpenAPI JSON" }, "401": { "$ref": "#/components/responses/Unauthorized" } } }
+    },
+    "/oauth/tiktok/callback": {
+      "get": {
+        "operationId": "callback", "summary": "One-time public OAuth callback; never displays credentials", "security": [],
+        "parameters": [
+          { "name": "state", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "code", "in": "query", "schema": { "type": "string" } },
+          { "name": "error", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Return to the calling tool", "content": { "text/plain": { "schema": { "type": "string" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }, "502": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/tiktok/authorizations": {
+      "post": {
+        "operationId": "authorize", "summary": "Create a 10-minute authorization; no global TikTok app credentials",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthorizationRequest" } } } },
+        "responses": {
+          "200": { "description": "Private authorization receipt", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthorizationResponse" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "503": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/tiktok/authorizations/result": {
+      "post": {
+        "operationId": "authorizationResult", "summary": "Poll pending receipt, then receive tokens exactly once; a lost completed response requires reauthorization",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthorizationResultRequest" } } } },
+        "responses": {
+          "200": { "description": "Completed or failed; receipt consumed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthorizationResult" } } } },
+          "202": { "description": "Pending; poll no more than once every 3 seconds", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthorizationResult" } } } },
+          "410": { "$ref": "#/components/responses/Problem" }, "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/tiktok/tokens/refresh": {
+      "post": {
+        "operationId": "refresh", "summary": "Refresh caller-owned tokens; persist any rotated refresh_token securely",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" } } } },
+        "responses": {
+          "200": { "description": "Refreshed tokens", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TokenResponse" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "502": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/tiktok/account": {
+      "post": {
+        "operationId": "account", "summary": "Account display information; needs user.info.basic",
+        "requestBody": { "$ref": "#/components/requestBodies/AccessToken" },
+        "responses": {
+          "200": { "description": "Account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "502": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/tiktok/creator-info": {
+      "post": {
+        "operationId": "creatorInfo", "summary": "Get latest creator capabilities to display before user confirmation",
+        "requestBody": { "$ref": "#/components/requestBodies/AccessToken" },
+        "responses": {
+          "200": { "description": "Creator publishing capabilities", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreatorInfo" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "502": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/tiktok/videos/init": {
+      "post": {
+        "operationId": "initializeVideo", "summary": "Initialize a user-confirmed direct publication; does NOT upload video bytes or prove publishing success",
+        "description": "The calling desktop tool PUTs file chunks to the returned TikTok upload_url, without the service API key or TikTok bearer token. See README for the final-chunk remainder rule. request_id deduplication is bounded, single-process and 24 hours; restarts lose it. Never replay unknown publish outcomes with a new UUID.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VideoInitRequest" } } } },
+        "responses": {
+          "200": { "description": "Existing or new upload initialization, NOT a completed post", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VideoUpload" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }, "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/Problem" }, "502": { "$ref": "#/components/responses/Problem" }, "503": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/tiktok/videos/status": {
+      "post": {
+        "operationId": "publishStatus", "summary": "Query status; only PUBLISH_COMPLETE means posted, not necessarily publicly available",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublishStatusRequest" } } } },
+        "responses": {
+          "200": { "description": "Current upstream status; FAILED is a publishing failure, even though HTTP status is 200", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublishStatus" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "502": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "serviceKey": { "type": "http", "scheme": "bearer", "description": "Deployment access key, NOT the TikTok access token. HTTPS required outside loopback." } },
+    "responses": {
+      "Problem": { "description": "Safe problem details; also applies to 413, 429, 500, and 504", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+      "Unauthorized": { "description": "Missing or invalid service bearer key", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+    },
+    "requestBodies": { "AccessToken": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccessTokenRequest" } } } } },
+    "schemas": {
+      "Problem": {
+        "type": "object", "required": ["type", "title", "status", "detail", "trace_id"],
+        "properties": { "type": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "integer" }, "detail": { "type": "string" }, "trace_id": { "type": "string" } }
+      },
+      "AuthorizationRequest": {
+        "type": "object", "additionalProperties": false, "required": ["client_key", "client_secret", "redirect_uri"],
+        "properties": {
+          "client_key": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "client_secret": { "type": "string", "format": "password", "minLength": 1, "maxLength": 4096 },
+          "redirect_uri": { "type": "string", "format": "uri", "description": "Exact Publisher__CallbackUri registered in TikTok Login Kit, including case and trailing slash rules" }
+        }
+      },
+      "AuthorizationResponse": {
+        "type": "object", "required": ["authorization_id", "receipt_token", "authorization_url", "expires_at"],
+        "properties": { "authorization_id": { "type": "string" }, "receipt_token": { "type": "string", "format": "password" }, "authorization_url": { "type": "string", "format": "uri" }, "expires_at": { "type": "string", "format": "date-time" } }
+      },
+      "AuthorizationResultRequest": {
+        "type": "object", "additionalProperties": false, "required": ["authorization_id", "receipt_token"],
+        "properties": { "authorization_id": { "type": "string", "maxLength": 64 }, "receipt_token": { "type": "string", "maxLength": 64, "format": "password" } }
+      },
+      "AuthorizationResult": {
+        "type": "object", "required": ["status"],
+        "properties": { "status": { "type": "string", "enum": ["pending", "completed", "failed"] }, "tokens": { "$ref": "#/components/schemas/TokenResponse" }, "error": { "type": "string", "nullable": true } }
+      },
+      "RefreshTokenRequest": {
+        "type": "object", "additionalProperties": false, "required": ["client_key", "client_secret", "refresh_token"],
+        "properties": { "client_key": { "type": "string", "maxLength": 256 }, "client_secret": { "type": "string", "format": "password", "maxLength": 4096 }, "refresh_token": { "type": "string", "format": "password", "maxLength": 4096 } }
+      },
+      "TokenResponse": {
+        "type": "object", "required": ["access_token", "open_id", "scope", "access_token_expires_at"],
+        "properties": {
+          "access_token": { "type": "string", "format": "password" }, "refresh_token": { "type": "string", "format": "password", "nullable": true },
+          "open_id": { "type": "string" }, "scope": { "type": "string" }, "access_token_expires_at": { "type": "string", "format": "date-time" }, "refresh_token_expires_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "AccessTokenRequest": {
+        "type": "object", "additionalProperties": false, "required": ["access_token"],
+        "properties": { "access_token": { "type": "string", "format": "password", "minLength": 1, "maxLength": 4096 } }
+      },
+      "Account": {
+        "type": "object", "required": ["open_id"],
+        "properties": { "open_id": { "type": "string" }, "display_name": { "type": "string", "nullable": true }, "avatar_url": { "type": "string", "nullable": true } }
+      },
+      "CreatorInfo": {
+        "type": "object",
+        "properties": {
+          "creator_avatar_url": { "type": "string", "nullable": true }, "creator_username": { "type": "string", "nullable": true }, "creator_nickname": { "type": "string", "nullable": true },
+          "privacy_level_options": { "type": "array", "items": { "type": "string" } },
+          "comment_disabled": { "type": "boolean" }, "duet_disabled": { "type": "boolean" }, "stitch_disabled": { "type": "boolean" }, "max_video_post_duration_sec": { "type": "integer" }
+        }
+      },
+      "PostInfo": {
+        "type": "object", "additionalProperties": false, "required": ["title", "privacy_level", "disable_comment", "disable_duet", "disable_stitch"],
+        "properties": {
+          "title": { "type": "string", "maxLength": 2200 }, "privacy_level": { "type": "string", "description": "Explicit user selection from current privacy_level_options; no preselected default" },
+          "disable_comment": { "type": "boolean" }, "disable_duet": { "type": "boolean" }, "disable_stitch": { "type": "boolean" },
+          "brand_content_toggle": { "type": "boolean", "default": false }, "brand_organic_toggle": { "type": "boolean", "default": false }, "is_aigc": { "type": "boolean", "default": false },
+          "video_cover_timestamp_ms": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true }
+        }
+      },
+      "VideoInitRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["request_id", "access_token", "video_size", "video_duration_seconds", "user_confirmed", "post_info"],
+        "properties": {
+          "request_id": { "type": "string", "format": "uuid" }, "access_token": { "type": "string", "format": "password" },
+          "video_size": { "type": "integer", "format": "int64", "minimum": 1, "maximum": 4000000000 }, "video_duration_seconds": { "type": "number", "exclusiveMinimum": true, "minimum": 0 },
+          "user_confirmed": { "type": "boolean", "enum": [true] }, "post_info": { "$ref": "#/components/schemas/PostInfo" }
+        }
+      },
+      "VideoUpload": {
+        "type": "object", "required": ["request_id", "publish_id", "upload_url", "video_size", "chunk_size", "total_chunk_count"],
+        "properties": {
+          "request_id": { "type": "string" }, "publish_id": { "type": "string" }, "upload_url": { "type": "string", "format": "uri", "description": "Private TikTok signed URL, valid for one hour. Never log or share it." },
+          "video_size": { "type": "integer", "format": "int64" }, "chunk_size": { "type": "integer", "format": "int64" }, "total_chunk_count": { "type": "integer" }
+        }
+      },
+      "PublishStatusRequest": {
+        "type": "object", "additionalProperties": false, "required": ["access_token", "publish_id"],
+        "properties": { "access_token": { "type": "string", "format": "password" }, "publish_id": { "type": "string" } }
+      },
+      "PublishStatus": {
+        "type": "object", "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "description": "TikTok status, including PROCESSING_UPLOAD, PROCESSING_DOWNLOAD, PUBLISH_COMPLETE, FAILED" },
+          "fail_reason": { "type": "string", "nullable": true }, "uploaded_bytes": { "type": "integer", "format": "int64", "nullable": true },
+          "publicaly_available_post_id": { "type": "array", "items": { "type": "string" }, "description": "TikTok's misspelled field name is retained; int64 IDs are converted to strings to preserve precision" }
+        }
+      }
+    }
+  }
+}
